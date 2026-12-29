@@ -9,6 +9,7 @@ import { RoutinesPage } from "@/pages/Routines/RoutinesPage";
 import { WorkoutPage } from "@/pages/Workout/WorkoutPage";
 import { HistoryPage } from "@/pages/History/HistoryPage";
 import { AnalyticsPage } from "@/pages/Analytics/AnalyticsPage";
+import { CoachPage } from "@/pages/Coach/CoachPage";
 import { SettingsPage } from "@/pages/Settings/SettingsPage";
 
 export function App() {
@@ -25,6 +26,7 @@ export function App() {
             <Route path="/workout" element={<WorkoutPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/coach" element={<CoachPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

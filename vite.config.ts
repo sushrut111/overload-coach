@@ -53,6 +53,13 @@ export default defineConfig(({ command }) => {
         },
         workbox: {
           globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+          globIgnores: [
+            "**/*transformers*",
+            "**/*ort-wasm*",
+            "**/*llm.worker*",
+            "**/*.onnx",
+            "**/*.wasm",
+          ],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -78,6 +85,9 @@ export default defineConfig(({ command }) => {
         },
       }),
     ],
+    worker: {
+      format: "es",
+    },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

@@ -14,6 +14,7 @@ const ALLOWED_PATHS = new Set([
   "/workout",
   "/history",
   "/analytics",
+  "/coach",
   "/settings",
 ]);
 

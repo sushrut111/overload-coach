@@ -8,6 +8,7 @@ import {
   ListChecks,
   Play,
   Settings,
+  Sparkles,
 } from "lucide-react";
 import { cn, formatTimerClock } from "@/lib/utils";
 import { useActiveWorkout } from "./useAppData";
@@ -19,6 +20,7 @@ const DESKTOP_NAV_ITEMS = [
   { to: "/workout", label: "Workout", icon: Dumbbell, end: false },
   { to: "/history", label: "History", icon: History, end: false },
   { to: "/analytics", label: "Analytics", icon: BarChart3, end: false },
+  { to: "/coach", label: "AI Coach", icon: Sparkles, end: false },
   { to: "/exercises", label: "Exercises", icon: BookOpen, end: false },
 ] as const;
 
@@ -144,20 +146,36 @@ export function Layout() {
             </div>
             <span className="text-sm font-bold tracking-tight">Overload Coach</span>
           </Link>
-          <NavLink
-            to="/settings"
-            className={({ isActive }) =>
-              cn(
-                "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
-                isActive
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
-              )
-            }
-            aria-label="Settings"
-          >
-            <Settings className="h-4.5 w-4.5" />
-          </NavLink>
+          <div className="flex items-center gap-1">
+            <NavLink
+              to="/coach"
+              className={({ isActive }) =>
+                cn(
+                  "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
+                  isActive
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                )
+              }
+              aria-label="Local AI Coach"
+            >
+              <Sparkles className="h-4.5 w-4.5" />
+            </NavLink>
+            <NavLink
+              to="/settings"
+              className={({ isActive }) =>
+                cn(
+                  "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
+                  isActive
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                )
+              }
+              aria-label="Settings"
+            >
+              <Settings className="h-4.5 w-4.5" />
+            </NavLink>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-5 pb-28 sm:px-6 lg:py-8 lg:pb-12">
