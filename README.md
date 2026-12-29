@@ -4,7 +4,7 @@ A personal, local-first progressive overload workout tracker (PWA).
 
 **Live app:** https://sushrut111.github.io/overload-coach/
 
-All workout history, routines, custom exercises, and settings are stored locally in your browser's IndexedDB. No backend or account is required.
+All workout history, routines, custom exercises, and settings are stored locally in your browser's IndexedDB. No backend or account is required. The hosted GitHub Pages site records anonymous page-view counts only via Google Analytics (no workout data is ever sent).
 
 ## Current status
 

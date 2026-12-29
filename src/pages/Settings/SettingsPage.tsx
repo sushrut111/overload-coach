@@ -404,8 +404,9 @@ export function SettingsPage() {
         <CardContent className="space-y-3 text-sm text-muted-foreground">
           <p>
             All personal workout logs, routines, custom exercises, and preferences are
-            stored exclusively inside this browser&rsquo;s IndexedDB. Nothing is uploaded
-            to any server or analytics service.
+            stored exclusively inside this browser&rsquo;s IndexedDB and are never
+            uploaded. The hosted site sends anonymous page-view counts only via Google
+            Analytics (no exercise names, weights, reps, or notes).
           </p>
           {storagePersisted !== null && (
             <p className="text-xs">

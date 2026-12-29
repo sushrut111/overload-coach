@@ -40,6 +40,23 @@
 
     <title>Overload Coach — Offline Progressive Overload Workout Tracker</title>
 
+    <!-- Google Analytics 4 (aggregate page views only; no workout data is ever sent) -->
+    <script>
+      if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+        window.dataLayer = window.dataLayer || [];
+        function gtag() {
+          window.dataLayer.push(arguments);
+        }
+        window.gtag = gtag;
+        gtag("js", new Date());
+        gtag("config", "G-K9JHM7281J", { send_page_view: false });
+        var gaScript = document.createElement("script");
+        gaScript.async = true;
+        gaScript.src = "https://www.googletagmanager.com/gtag/js?id=G-K9JHM7281J";
+        document.head.appendChild(gaScript);
+      }
+    </script>
+
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",

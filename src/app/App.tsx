@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./Layout";
 import { ThemeProvider } from "./ThemeProvider";
+import { RouteAnalytics } from "./RouteAnalytics";
 import { PwaUpdatePrompt } from "@/components/PwaUpdatePrompt";
 import { DashboardPage } from "@/pages/Dashboard/DashboardPage";
 import { ExercisesPage } from "@/pages/Exercises/ExercisesPage";
@@ -15,6 +16,7 @@ export function App() {
     <ThemeProvider>
       <PwaUpdatePrompt />
       <HashRouter>
+        <RouteAnalytics />
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<DashboardPage />} />
