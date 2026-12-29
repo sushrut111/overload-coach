@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sushrut111.github.io/overload-coach/sitemap.xml

@@ -4,17 +4,70 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
-    <meta name="description" content="Personal, offline-first progressive overload workout tracker." />
+    <meta
+      name="description"
+      content="Overload Coach is a free, offline-first progressive overload workout tracker PWA with deterministic double progression, RIR tracking, analytics, PRs, and local IndexedDB storage."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://sushrut111.github.io/overload-coach/" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Overload Coach — Offline Progressive Overload Workout Tracker" />
+    <meta
+      property="og:description"
+      content="Track workouts, follow deterministic double progression, analyze PRs and plateaus, and keep all workout data private in your browser."
+    />
+    <meta property="og:url" content="https://sushrut111.github.io/overload-coach/" />
+    <meta property="og:image" content="https://sushrut111.github.io/overload-coach/icons/icon-512.png" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Overload Coach — Offline Progressive Overload Workout Tracker" />
+    <meta
+      name="twitter:description"
+      content="Track workouts, follow deterministic double progression, analyze PRs and plateaus, and keep all workout data private in your browser."
+    />
+    <meta name="twitter:image" content="https://sushrut111.github.io/overload-coach/icons/icon-512.png" />
+
+    <!-- PWA / Icons -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Overload" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
-    <title>Overload Coach</title>
+
+    <title>Overload Coach — Offline Progressive Overload Workout Tracker</title>
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Overload Coach",
+        "url": "https://sushrut111.github.io/overload-coach/",
+        "applicationCategory": "HealthApplication",
+        "operatingSystem": "Any (Web / PWA)",
+        "description": "Free, offline-first progressive overload workout tracker with deterministic double progression, RIR-aware recommendations, per-exercise kg/lb toggles, analytics, PR and plateau tracking, and local IndexedDB storage.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
   </head>
   <body class="bg-background text-foreground antialiased selection:bg-primary/20">
     <div id="root"></div>
+    <noscript>
+      <h1>Overload Coach</h1>
+      <p>
+        Overload Coach is a free, offline-first progressive overload workout tracker PWA
+        with 708 built-in exercises, reusable routines, deterministic double progression,
+        RIR tracking, analytics, PR and plateau detection, and local IndexedDB storage.
+        Enable JavaScript to use the app.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
