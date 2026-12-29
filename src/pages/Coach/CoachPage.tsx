@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Cpu,
   Gauge,
+  HardDrive,
   MessageSquare,
   Send,
   ShieldCheck,
@@ -40,56 +41,48 @@ import {
   buildCoachContext,
   buildSystemPromptWithContext,
 } from "@/features/ai/context";
-import type {
-  BenchmarkMetrics,
-  WorkerInboundMessage,
-  WorkerOutboundMessage,
-} from "@/features/ai/workerProtocol";
+import {
+  abortLlmGeneration,
+  checkModelCached,
+  clearLlmChat,
+  clearTransformersCache,
+  getLlmState,
+  listCachedModelsSummary,
+  startLlmBenchmark,
+  startLlmGenerate,
+  startLlmLoad,
+  subscribeLlmState,
+  unloadLlmModel,
+} from "@/features/ai/workerStore";
 import { createId, formatNumber } from "@/lib/utils";
-
-interface ChatEntry {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  meta?: string;
-}
-
-interface DownloadProgress {
-  file: string;
-  status: string;
-  progress: number;
-}
 
 export function CoachPage() {
   const completed = useCompletedWorkouts() ?? [];
   const { exerciseMap } = useExerciseCatalogue();
   const settings = useSettings();
 
-  const workerRef = React.useRef<Worker | null>(null);
-  const activeReqRef = React.useRef<string | null>(null);
+  const llm = React.useSyncExternalStore(subscribeLlmState, getLlmState);
 
   const [capabilities, setCapabilities] = React.useState<DeviceCapabilities | null>(null);
   const [probing, setProbing] = React.useState(false);
 
-  const [modelId, setModelId] = React.useState<string>(CANDIDATE_MODELS[0].id);
-  const [dtype, setDtype] = React.useState<QuantDtype>(CANDIDATE_MODELS[0].defaultDtype);
-  const [backend, setBackend] = React.useState<InferenceBackend>("webgpu");
-
-  const [status, setStatus] = React.useState<
-    "idle" | "loading" | "ready" | "generating" | "benchmarking" | "error"
-  >("idle");
-  const [progressMap, setProgressMap] = React.useState<Record<string, DownloadProgress>>({});
-  const [loadTimeMs, setLoadTimeMs] = React.useState<number | null>(null);
-  const [loadedInfo, setLoadedInfo] = React.useState<{
-    modelId: string;
-    backend: InferenceBackend;
-    dtype: QuantDtype;
-  } | null>(null);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [modelId, setModelId] = React.useState<string>(
+    llm.loadedInfo?.modelId ?? CANDIDATE_MODELS[0].id
+  );
+  const [dtype, setDtype] = React.useState<QuantDtype>(
+    llm.loadedInfo?.dtype ?? CANDIDATE_MODELS[0].defaultDtype
+  );
+  const [backend, setBackend] = React.useState<InferenceBackend>(
+    llm.loadedInfo?.backend ?? "webgpu"
+  );
   const [webGpuFallbackUsed, setWebGpuFallbackUsed] = React.useState(false);
-  const [benchmark, setBenchmark] = React.useState<BenchmarkMetrics | null>(null);
 
-  const [chat, setChat] = React.useState<ChatEntry[]>([]);
+  const [isSelectedCached, setIsSelectedCached] = React.useState(false);
+  const [cacheSummary, setCacheSummary] = React.useState<{
+    entryCount: number;
+    repoIds: string[];
+  }>({ entryCount: 0, repoIds: [] });
+
   const [draft, setDraft] = React.useState("");
   const [showContext, setShowContext] = React.useState(false);
   const chatEndRef = React.useRef<HTMLDivElement | null>(null);
@@ -115,15 +108,29 @@ export function CoachPage() {
     [coachContext]
   );
 
-  // Run lightweight capability probe (no downloads)
+  const refreshCacheInfo = React.useCallback(async () => {
+    const [cached, summary] = await Promise.all([
+      checkModelCached(selectedModel.repoId, dtype),
+      listCachedModelsSummary(),
+    ]);
+    setIsSelectedCached(cached);
+    setCacheSummary(summary);
+  }, [selectedModel.repoId, dtype]);
+
+  React.useEffect(() => {
+    refreshCacheInfo();
+  }, [refreshCacheInfo, llm.status]);
+
   const runProbe = React.useCallback(async () => {
     setProbing(true);
     try {
       const res = await detectDeviceCapabilities();
       setCapabilities(res);
-      if (res.recommendedBackend) setBackend(res.recommendedBackend);
-      if (res.recommendedModelId) setModelId(res.recommendedModelId);
-      if (res.recommendedDtype) setDtype(res.recommendedDtype);
+      if (!getLlmState().loadedInfo) {
+        if (res.recommendedBackend) setBackend(res.recommendedBackend);
+        if (res.recommendedModelId) setModelId(res.recommendedModelId);
+        if (res.recommendedDtype) setDtype(res.recommendedDtype);
+      }
     } finally {
       setProbing(false);
     }
@@ -133,124 +140,9 @@ export function CoachPage() {
     runProbe();
   }, [runProbe]);
 
-  // Clean up worker on unmount
-  React.useEffect(() => {
-    return () => {
-      if (workerRef.current) {
-        workerRef.current.terminate();
-        workerRef.current = null;
-      }
-    };
-  }, []);
-
   React.useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chat]);
-
-  const ensureWorker = (): Worker => {
-    if (workerRef.current) return workerRef.current;
-
-    const worker = new Worker(
-      new URL("../../workers/llm.worker.ts", import.meta.url),
-      { type: "module" }
-    );
-
-    worker.addEventListener("message", (ev: MessageEvent<WorkerOutboundMessage>) => {
-      const msg = ev.data;
-
-      if (msg.type === "progress") {
-        if (!msg.file) return;
-        setProgressMap((prev) => ({
-          ...prev,
-          [msg.file]: {
-            file: msg.file,
-            status: msg.status,
-            progress:
-              typeof msg.progress === "number"
-                ? Math.round(msg.progress)
-                : msg.status === "done"
-                  ? 100
-                  : prev[msg.file]?.progress ?? 0,
-          },
-        }));
-        return;
-      }
-
-      if (msg.type === "ready") {
-        setStatus("ready");
-        setLoadTimeMs(msg.loadTimeMs);
-        setLoadedInfo({
-          modelId: msg.modelId,
-          backend: msg.backend,
-          dtype: msg.dtype,
-        });
-        setErrorMsg(null);
-        setProgressMap({});
-        return;
-      }
-
-      if (msg.type === "unloaded") {
-        setStatus("idle");
-        setLoadedInfo(null);
-        setLoadTimeMs(null);
-        setProgressMap({});
-        return;
-      }
-
-      if (msg.type === "token") {
-        if (msg.requestId !== activeReqRef.current) return;
-        setChat((prev) =>
-          prev.map((entry) =>
-            entry.id === msg.requestId
-              ? { ...entry, content: entry.content + msg.text }
-              : entry
-          )
-        );
-        return;
-      }
-
-      if (msg.type === "complete") {
-        if (msg.requestId !== activeReqRef.current) return;
-        activeReqRef.current = null;
-        setStatus("ready");
-        setChat((prev) =>
-          prev.map((entry) =>
-            entry.id === msg.requestId
-              ? {
-                  ...entry,
-                  content: msg.fullText || entry.content,
-                  meta: `${msg.generatedTokens} tok · ${msg.tokensPerSec} tok/s · ${(
-                    msg.totalTimeMs / 1000
-                  ).toFixed(1)}s`,
-                }
-              : entry
-          )
-        );
-        return;
-      }
-
-      if (msg.type === "benchmark_complete") {
-        activeReqRef.current = null;
-        setBenchmark(msg.metrics);
-        setStatus("ready");
-        return;
-      }
-
-      if (msg.type === "error") {
-        activeReqRef.current = null;
-        setErrorMsg(msg.message);
-        setStatus(msg.stage === "load" ? "error" : loadedInfo ? "ready" : "error");
-      }
-    });
-
-    workerRef.current = worker;
-    return worker;
-  };
-
-  const sendToWorker = (msg: WorkerInboundMessage) => {
-    const w = ensureWorker();
-    w.postMessage(msg);
-  };
+  }, [llm.chat]);
 
   const handleLoadModel = (override?: {
     backend: InferenceBackend;
@@ -266,12 +158,7 @@ export function CoachPage() {
     } else {
       setWebGpuFallbackUsed(false);
     }
-    setErrorMsg(null);
-    setProgressMap({});
-    setBenchmark(null);
-    setStatus("loading");
-    sendToWorker({
-      type: "load",
+    startLlmLoad({
       modelId: selectedModel.id,
       repoId: selectedModel.repoId,
       backend: useBackend,
@@ -280,59 +167,47 @@ export function CoachPage() {
     });
   };
 
-  const handleUnload = () => {
-    if (workerRef.current) {
-      sendToWorker({ type: "unload" });
-    } else {
-      setStatus("idle");
-      setLoadedInfo(null);
+  const handleClearCache = async () => {
+    if (
+      !window.confirm(
+        "Delete all downloaded AI model files from browser Cache Storage (transformers-cache)? Your workouts will NOT be affected."
+      )
+    ) {
+      return;
     }
-    setErrorMsg(null);
+    if (llm.loadedInfo) unloadLlmModel();
+    await clearTransformersCache();
+    await refreshCacheInfo();
   };
 
   const handleBenchmark = () => {
-    if (!loadedInfo || status !== "ready") return;
-    const reqId = createId("bench");
-    activeReqRef.current = reqId;
-    setErrorMsg(null);
-    setStatus("benchmarking");
-    sendToWorker({ type: "benchmark", requestId: reqId });
+    if (!llm.loadedInfo || llm.status !== "ready") return;
+    startLlmBenchmark(createId("bench"));
   };
 
   const handleSend = (promptText?: string) => {
     const text = (promptText ?? draft).trim();
-    if (!text || !loadedInfo || status !== "ready") return;
+    if (!text || !llm.loadedInfo || llm.status !== "ready") return;
 
-    const userEntry: ChatEntry = { id: createId("u"), role: "user", content: text };
     const assistantId = createId("a");
-    const assistantEntry: ChatEntry = { id: assistantId, role: "assistant", content: "" };
-
-    const historyMessages = [
+    const messages = [
       {
         role: "system" as const,
         content: buildSystemPromptWithContext(coachContext, text),
       },
-      ...chat.slice(-2).map((m) => ({ role: m.role, content: m.content })),
+      ...llm.chat.slice(-2).map((m) => ({ role: m.role, content: m.content })),
       { role: "user" as const, content: text },
     ];
 
-    setChat((prev) => [...prev, userEntry, assistantEntry]);
-    setDraft("");
-    setErrorMsg(null);
-    activeReqRef.current = assistantId;
-    setStatus("generating");
-
-    sendToWorker({
-      type: "generate",
+    startLlmGenerate({
       requestId: assistantId,
-      messages: historyMessages,
+      userEntry: { id: createId("u"), role: "user", content: text },
+      assistantEntry: { id: assistantId, role: "assistant", content: "" },
+      messages,
       maxNewTokens: 220,
       temperature: 0.45,
     });
-  };
-
-  const handleAbort = () => {
-    sendToWorker({ type: "abort" });
+    setDraft("");
   };
 
   const handleModelChange = (nextId: string) => {
@@ -346,15 +221,20 @@ export function CoachPage() {
     }
   };
 
-  const progressEntries = Object.values(progressMap).filter(
+  const progressEntries = Object.values(llm.progressMap).filter(
     (p) => p.progress > 0 && p.progress < 100
   );
   const canRetryWasm =
-    status === "error" &&
+    llm.status === "error" &&
     backend === "webgpu" &&
     !webGpuFallbackUsed &&
     selectedModel.supportedBackends.includes("wasm") &&
     Boolean(capabilities?.hasWasm);
+
+  const controlsLocked =
+    llm.status === "loading" ||
+    llm.status === "generating" ||
+    llm.status === "benchmarking";
 
   return (
     <div className="space-y-5">
@@ -422,8 +302,8 @@ export function CoachPage() {
                 Device Capabilities & Model
               </CardTitle>
               <CardDescription>
-                Model weights are downloaded only when you click Load and cached by the
-                browser. Not bundled in the app install.
+                Models download once into your browser&rsquo;s Cache Storage (
+                <code>transformers-cache</code>) and stay loaded while you switch pages.
               </CardDescription>
             </div>
             <Button
@@ -501,7 +381,7 @@ export function CoachPage() {
                 id="ai-model"
                 value={modelId}
                 onChange={(e) => handleModelChange(e.target.value)}
-                disabled={status === "loading" || status === "generating" || status === "benchmarking"}
+                disabled={controlsLocked}
               >
                 {CANDIDATE_MODELS.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -517,7 +397,7 @@ export function CoachPage() {
                 id="ai-dtype"
                 value={dtype}
                 onChange={(e) => setDtype(e.target.value as QuantDtype)}
-                disabled={status === "loading" || status === "generating" || status === "benchmarking"}
+                disabled={controlsLocked}
               >
                 {selectedModel.dtypes.map((d) => (
                   <option key={d.dtype} value={d.dtype}>
@@ -533,7 +413,7 @@ export function CoachPage() {
                 id="ai-backend"
                 value={backend}
                 onChange={(e) => setBackend(e.target.value as InferenceBackend)}
-                disabled={status === "loading" || status === "generating" || status === "benchmarking"}
+                disabled={controlsLocked}
               >
                 {selectedModel.supportedBackends.map((b) => (
                   <option key={b} value={b}>
@@ -551,51 +431,83 @@ export function CoachPage() {
           </p>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!loadedInfo ? (
-              <Button
-                type="button"
-                onClick={() => handleLoadModel()}
-                disabled={status === "loading" || !capabilities?.availableBackends.length}
-              >
-                {status === "loading"
-                  ? "Downloading & loading..."
-                  : `Download & Load (~${selectedDtypeInfo.approxDownloadMb} MB)`}
-              </Button>
+            {!llm.loadedInfo ? (
+              <>
+                <Button
+                  type="button"
+                  onClick={() => handleLoadModel()}
+                  disabled={
+                    llm.status === "loading" || !capabilities?.availableBackends.length
+                  }
+                >
+                  {llm.status === "loading"
+                    ? isSelectedCached
+                      ? "Loading from cache..."
+                      : "Downloading & loading..."
+                    : isSelectedCached
+                      ? "Load from cache (already downloaded)"
+                      : `Download & Load (~${selectedDtypeInfo.approxDownloadMb} MB)`}
+                </Button>
+                {isSelectedCached && (
+                  <Badge variant="success" className="gap-1">
+                    <HardDrive className="h-3 w-3" />
+                    Cached locally
+                  </Badge>
+                )}
+              </>
             ) : (
               <>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={handleBenchmark}
-                  disabled={status !== "ready"}
+                  disabled={llm.status !== "ready"}
                 >
                   <Gauge className="h-4 w-4" />
-                  {status === "benchmarking" ? "Benchmarking..." : "Run Benchmark"}
+                  {llm.status === "benchmarking" ? "Benchmarking..." : "Run Benchmark"}
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={handleUnload}
-                  disabled={status === "generating" || status === "benchmarking"}
+                  onClick={unloadLlmModel}
+                  disabled={llm.status === "generating" || llm.status === "benchmarking"}
                 >
-                  Unload / Disable LLM
+                  Unload from RAM
                 </Button>
               </>
             )}
 
-            {loadedInfo && (
+            {llm.loadedInfo && (
               <Badge variant="success" className="tabular-nums">
-                Loaded: {findCandidateModel(loadedInfo.modelId).parameters} (
-                {loadedInfo.backend}/{loadedInfo.dtype}
-                {loadTimeMs !== null ? ` · ${(loadTimeMs / 1000).toFixed(1)}s` : ""})
+                Loaded: {findCandidateModel(llm.loadedInfo.modelId).parameters} (
+                {llm.loadedInfo.backend}/{llm.loadedInfo.dtype}
+                {llm.loadTimeMs !== null ? ` · ${(llm.loadTimeMs / 1000).toFixed(1)}s` : ""})
               </Badge>
             )}
           </div>
 
-          {status === "loading" && (
+          {cacheSummary.entryCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+              <span>
+                Cached in browser: {cacheSummary.repoIds.join(", ") || "model files"} (
+                {cacheSummary.entryCount} cached files)
+              </span>
+              <button
+                type="button"
+                onClick={handleClearCache}
+                className="font-medium text-destructive hover:underline cursor-pointer"
+              >
+                Delete cached models
+              </button>
+            </div>
+          )}
+
+          {llm.status === "loading" && (
             <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-xs">
               <div className="font-medium">
-                Loading in Web Worker (UI stays responsive)...
+                {isSelectedCached
+                  ? "Reading weights from browser cache in Web Worker..."
+                  : "Downloading & loading in Web Worker (UI stays responsive)..."}
               </div>
               {progressEntries.length === 0 ? (
                 <div className="text-muted-foreground">
@@ -620,11 +532,11 @@ export function CoachPage() {
             </div>
           )}
 
-          {errorMsg && (
+          {llm.errorMsg && (
             <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
               <div className="flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+                <span>{llm.errorMsg}</span>
               </div>
               {canRetryWasm && (
                 <Button
@@ -645,40 +557,40 @@ export function CoachPage() {
             </div>
           )}
 
-          {benchmark && (
+          {llm.benchmark && (
             <div className="rounded-xl border border-success/35 bg-success/5 p-3 text-xs space-y-2">
               <div className="font-semibold">
-                Benchmark result ({benchmark.modelId} · {benchmark.backend}/
-                {benchmark.dtype})
+                Benchmark result ({llm.benchmark.modelId} · {llm.benchmark.backend}/
+                {llm.benchmark.dtype})
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 tabular-nums">
                 <div>
                   <div className="text-muted-foreground">Load time</div>
                   <div className="font-semibold">
-                    {benchmark.loadTimeMs !== null
-                      ? `${(benchmark.loadTimeMs / 1000).toFixed(1)}s`
+                    {llm.benchmark.loadTimeMs !== null
+                      ? `${(llm.benchmark.loadTimeMs / 1000).toFixed(1)}s`
                       : "—"}
                   </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">First token</div>
                   <div className="font-semibold">
-                    {benchmark.ttftMs !== null ? `${benchmark.ttftMs} ms` : "—"}
+                    {llm.benchmark.ttftMs !== null ? `${llm.benchmark.ttftMs} ms` : "—"}
                   </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Speed</div>
-                  <div className="font-semibold">{benchmark.tokensPerSec} tok/s</div>
+                  <div className="font-semibold">{llm.benchmark.tokensPerSec} tok/s</div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Output</div>
                   <div className="font-semibold">
-                    {benchmark.generatedTokens} tokens
+                    {llm.benchmark.generatedTokens} tokens
                   </div>
                 </div>
               </div>
               <div className="rounded-lg bg-background/70 p-2 text-[11px] text-muted-foreground">
-                Sample: &ldquo;{benchmark.sampleOutput}&rdquo;
+                Sample: &ldquo;{llm.benchmark.sampleOutput}&rdquo;
               </div>
             </div>
           )}
@@ -699,12 +611,12 @@ export function CoachPage() {
                 outputs.
               </CardDescription>
             </div>
-            {chat.length > 0 && (
+            {llm.chat.length > 0 && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setChat([])}
+                onClick={clearLlmChat}
                 aria-label="Clear conversation"
               >
                 <Trash2 className="h-4 w-4" />
@@ -720,7 +632,7 @@ export function CoachPage() {
               <button
                 key={q}
                 type="button"
-                disabled={!loadedInfo || status !== "ready"}
+                disabled={!llm.loadedInfo || llm.status !== "ready"}
                 onClick={() => handleSend(q)}
                 className="rounded-full border bg-muted/40 px-3 py-1 text-left text-[11px] transition-colors hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
@@ -731,14 +643,14 @@ export function CoachPage() {
 
           {/* Messages */}
           <div className="max-h-96 space-y-2.5 overflow-y-auto rounded-xl border bg-muted/15 p-3">
-            {chat.length === 0 ? (
+            {llm.chat.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
-                {loadedInfo
+                {llm.loadedInfo
                   ? "Model ready. Tap a quick prompt above or type a question below."
                   : "Load a local model above to start chatting, or use the deterministic summary and Analytics page with zero downloads."}
               </p>
             ) : (
-              chat.map((entry) => (
+              llm.chat.map((entry) => (
                 <div
                   key={entry.id}
                   className={`flex ${entry.role === "user" ? "justify-end" : "justify-start"}`}
@@ -777,21 +689,21 @@ export function CoachPage() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={
-                loadedInfo
+                llm.loadedInfo
                   ? "Ask about your workouts, PRs, or progression..."
                   : "Load a local model first..."
               }
-              disabled={!loadedInfo || status !== "ready"}
+              disabled={!llm.loadedInfo || llm.status !== "ready"}
             />
-            {status === "generating" ? (
-              <Button type="button" variant="destructive" onClick={handleAbort}>
+            {llm.status === "generating" ? (
+              <Button type="button" variant="destructive" onClick={abortLlmGeneration}>
                 <Square className="h-4 w-4 fill-current" />
                 Stop
               </Button>
             ) : (
               <Button
                 type="submit"
-                disabled={!loadedInfo || status !== "ready" || !draft.trim()}
+                disabled={!llm.loadedInfo || llm.status !== "ready" || !draft.trim()}
               >
                 <Send className="h-4 w-4" />
                 Ask
