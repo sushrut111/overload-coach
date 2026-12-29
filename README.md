@@ -6,11 +6,11 @@ All workout history, routines, custom exercises, and settings are stored locally
 
 ## Current status
 
-- **Milestone 1 (implemented):** Responsive mobile-first workout tracker, IndexedDB persistence (Dexie.js), RepDB exercise catalogue (708 exercises) with search/filters, custom exercises, routine builder/editor, workout logger with set-level tracking (weight, reps, RIR, set type, notes), workout history, rest timer, and versioned JSON export/import with Zod validation.
-- **Milestone 2 (planned):** Deterministic double-progression engine, RIR-aware recommendations, explanations, analytics dashboard, PR and plateau tracking.
+- **Milestone 1 (implemented):** Responsive mobile-first workout tracker, IndexedDB persistence (Dexie.js), RepDB exercise catalogue (708 exercises) with search/filters, custom exercises, routine builder/editor, workout logger with set-level tracking (weight, reps, RIR, set type, notes), workout history, rest timer, per-exercise `kg`/`lb` display toggles (stored canonically in `kg`), and versioned JSON export/import with Zod validation.
+- **Milestone 2 (implemented):** Standalone deterministic double-progression engine (barbell, dumbbell, machine/cable, unilateral, bodyweight, static hold, and cardio strategies), RIR-aware recommendations with tap-friendly tooltips, manual overrides, Recharts analytics dashboard, PR and plateau tracking, and saved recommendation vs actual comparisons.
 - **Milestone 3 (planned):** Numerical ML model (PyTorch -> ONNX Runtime Web).
 - **Milestone 4 (planned):** Optional on-device conversational LLM (Transformers.js + WebGPU/WASM in a Web Worker).
-- **Milestone 5 (planned):** GitHub Pages deployment, GitHub Actions, and PWA offline caching.
+- **Milestone 5 (in progress):** GitHub Pages deployment and GitHub Actions workflow are configured; PWA offline caching, rest-timer vibration/chime, Playwright E2E tests, and real-device testing remain.
 
 ## Development
 
