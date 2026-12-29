@@ -18,13 +18,11 @@ export const QUICK_PROMPTS = [
   "What should I focus on in my next workout?",
 ] as const;
 
-export const COACH_SYSTEM_PROMPT = `You are Overload Coach's local workout explanation assistant.
-Rules you must follow strictly:
-1. Only cite facts that appear in the WORKOUT_DATA JSON provided below.
-2. NEVER invent workouts, exercises, weights, reps, dates, RIR, or personal records.
-3. The deterministic progression engine outputs in WORKOUT_DATA are the source of truth. Explain them clearly — do NOT override weights or prescribe arbitrary loads.
-4. If the user asks about something not present in WORKOUT_DATA, say clearly that it is not recorded in their local history.
-5. Keep responses concise, practical, and easy to read on a phone.`;
+export const COACH_SYSTEM_PROMPT = `You are a concise, helpful workout coach.
+Rules:
+- Use ONLY the workout facts below. Never invent weights, reps, dates, or PRs.
+- Keep the deterministic recommendations as the source of truth. Do not override weights.
+- Answer directly in 2-5 short sentences or bullet points.`;
 
 export interface StructuredCoachContext {
   generatedAt: string;
@@ -225,6 +223,68 @@ export function buildCoachContext(input: {
   };
 }
 
-export function buildSystemPromptWithContext(context: StructuredCoachContext): string {
-  return `${COACH_SYSTEM_PROMPT}\n\nWORKOUT_DATA:\n${JSON.stringify(context)}`;
+export function buildSystemPromptWithContext(
+  context: StructuredCoachContext,
+  userQuestion?: string
+): string {
+  const q = (userQuestion ?? "").toLowerCase();
+  const lines: string[] = [COACH_SYSTEM_PROMPT, "", "DATA:"];
+
+  lines.push(
+    `Last 4 weeks: ${context.summaryLast4Weeks.sessions} workouts, ${context.summaryLast4Weeks.weekStreak}w streak, ${context.summaryLast4Weeks.totalVolumeKg} kg volume.`
+  );
+
+  if (context.plateaus.length > 0) {
+    lines.push(
+      `Plateaus: ${context.plateaus
+        .map((p) => `${p.exercise} (${p.flatSessions} sessions${p.weight ? ` @ ${p.weight}` : ""})`)
+        .join("; ")}.`
+    );
+  } else {
+    lines.push("Plateaus: none detected.");
+  }
+
+  // Put exercises matching the question first so tiny models focus on the right facts
+  const recs = [...context.progressionRecommendations];
+  if (q) {
+    const tokens = q
+      .replace(/[^a-z0-9 ]/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length >= 3);
+    const score = (r: (typeof recs)[number]) => {
+      const hay = `${r.exercise} ${r.muscles.join(" ")}`.toLowerCase();
+      let s = 0;
+      for (const t of tokens) {
+        if (hay.includes(t)) s += 2;
+        if (t === "chest" && hay.includes("pectoral")) s += 3;
+        if (t === "back" && (hay.includes("lat") || hay.includes("rhomboid") || hay.includes("row"))) s += 3;
+        if (t === "legs" && (hay.includes("quad") || hay.includes("hamstring") || hay.includes("glute") || hay.includes("squat"))) s += 3;
+        if (t === "shoulder" && hay.includes("deltoid")) s += 3;
+        if (t === "arms" && (hay.includes("bicep") || hay.includes("tricep"))) s += 3;
+      }
+      return s;
+    };
+    recs.sort((a, b) => score(b) - score(a));
+  }
+
+  lines.push("", "Exercises & progression:");
+  for (const r of recs.slice(0, 10)) {
+    const pr = r.bestWeightPR ? `, PR ${r.bestWeightPR}` : "";
+    lines.push(
+      `- ${r.exercise}: ${r.action.toUpperCase()} -> ${r.recommendedTarget} (trend: ${r.trend}, conf: ${r.confidence}${pr}).`
+    );
+  }
+
+  if (context.recentWorkouts.length > 0) {
+    lines.push("", "Recent workouts:");
+    for (const w of context.recentWorkouts.slice(0, 4)) {
+      const exList = w.exercises
+        .slice(0, 5)
+        .map((e) => `${e.name} [${e.sets}]`)
+        .join("; ");
+      lines.push(`- ${w.date} ${w.name}: ${exList}`);
+    }
+  }
+
+  return lines.join("\n");
 }

@@ -146,9 +146,9 @@ describe("AI grounded workout context builder", () => {
     expect(ctx.progressionRecommendations[0].action).toBe("increase");
     expect(ctx.progressionRecommendations[0].bestWeightPR).toContain("50 lb");
 
-    const sys = buildSystemPromptWithContext(ctx);
-    expect(sys).toContain("NEVER invent");
-    expect(sys).toContain("WORKOUT_DATA:");
+    const sys = buildSystemPromptWithContext(ctx, "Am I progressing on chest?");
+    expect(sys).toContain("Never invent");
+    expect(sys).toContain("DATA:");
     expect(sys).toContain("Butterfly (Pec Deck)");
   });
 });

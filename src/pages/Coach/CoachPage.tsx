@@ -218,7 +218,7 @@ export function CoachPage() {
             entry.id === msg.requestId
               ? {
                   ...entry,
-                  content: entry.content || msg.fullText,
+                  content: msg.fullText || entry.content,
                   meta: `${msg.generatedTokens} tok · ${msg.tokensPerSec} tok/s · ${(
                     msg.totalTimeMs / 1000
                   ).toFixed(1)}s`,
@@ -308,8 +308,11 @@ export function CoachPage() {
     const assistantEntry: ChatEntry = { id: assistantId, role: "assistant", content: "" };
 
     const historyMessages = [
-      { role: "system" as const, content: systemPrompt },
-      ...chat.slice(-4).map((m) => ({ role: m.role, content: m.content })),
+      {
+        role: "system" as const,
+        content: buildSystemPromptWithContext(coachContext, text),
+      },
+      ...chat.slice(-2).map((m) => ({ role: m.role, content: m.content })),
       { role: "user" as const, content: text },
     ];
 
@@ -323,8 +326,8 @@ export function CoachPage() {
       type: "generate",
       requestId: assistantId,
       messages: historyMessages,
-      maxNewTokens: 280,
-      temperature: 0.2,
+      maxNewTokens: 220,
+      temperature: 0.45,
     });
   };
 
@@ -808,8 +811,8 @@ export function CoachPage() {
                 : "Inspect structured workout context sent to local model"}
             </button>
             {showContext && (
-              <pre className="mt-2 max-h-60 overflow-auto rounded-lg border bg-muted/40 p-2.5 text-[10px] leading-relaxed">
-                {JSON.stringify(coachContext, null, 2)}
+              <pre className="mt-2 max-h-60 overflow-auto rounded-lg border bg-muted/40 p-2.5 text-[10px] leading-relaxed whitespace-pre-wrap">
+                {systemPrompt}
               </pre>
             )}
           </div>

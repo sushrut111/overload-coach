@@ -96,6 +96,14 @@ async function disposeActive() {
   loadedMeta = null;
 }
 
+function hasRepetitionLoop(text: string): boolean {
+  const cleaned = text.trim();
+  if (cleaned.length < 90) return false;
+  // Detect a trailing 18–60 char phrase repeated 3 times in a row
+  const tail = cleaned.slice(-220);
+  return /(.{16,60}?)\s*\1\s*\1/.test(tail);
+}
+
 async function runGeneration(
   messages: WorkerChatMessage[],
   maxNewTokens: number,
@@ -114,18 +122,23 @@ async function runGeneration(
   let ttftMs: number | null = null;
   let tokenCount = 0;
   let fullText = "";
+  let loopStopped = false;
 
   const streamer = new TextStreamer(activePipeline.tokenizer, {
     skip_prompt: true,
     skip_special_tokens: true,
     callback_function: (piece: string) => {
-      if (!piece) return;
+      if (!piece || loopStopped) return;
       if (ttftMs === null) {
         ttftMs = Math.round(performance.now() - startMs);
       }
       tokenCount += 1;
       fullText += piece;
       onToken(piece);
+      if (tokenCount >= 24 && hasRepetitionLoop(fullText)) {
+        loopStopped = true;
+        stopper.interrupt();
+      }
     },
   });
 
@@ -143,6 +156,9 @@ async function runGeneration(
     max_new_tokens: maxNewTokens,
     do_sample: temperature > 0,
     temperature: temperature > 0 ? temperature : undefined,
+    top_p: temperature > 0 ? 0.9 : undefined,
+    repetition_penalty: 1.18,
+    no_repeat_ngram_size: 4,
     return_full_text: false,
     streamer,
     stopping_criteria: [stopper],
@@ -154,7 +170,9 @@ async function runGeneration(
     tokenCount > 0 ? Math.round((tokenCount / (totalTimeMs / 1000)) * 10) / 10 : 0;
 
   return {
-    fullText: fullText.trim(),
+    fullText: loopStopped
+      ? `${fullText.trim()}\n\n[Stopped early: model entered a repetition loop. Try Qwen3 0.6B, q8 quantization, or Qwen2.5 1.5B.]`
+      : fullText.trim(),
     totalTimeMs,
     ttftMs,
     generatedTokens: tokenCount,
