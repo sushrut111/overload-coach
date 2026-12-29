@@ -147,6 +147,9 @@ export interface UserSettingsRecord {
   weightUnit: WeightUnit;
   exerciseUnits?: Record<string, WeightUnit>;
   defaultRestSeconds: number;
+  restSoundEnabled?: boolean;
+  restVibrationEnabled?: boolean;
+  restNotificationsEnabled?: boolean;
   defaultWeightIncrementKg: number;
   theme: ThemeMode;
   showExerciseImages: boolean;

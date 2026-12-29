@@ -58,6 +58,10 @@ import {
   toDisplayWeight,
 } from "@/lib/utils";
 import { computeWorkoutStats, formatSetSummary } from "@/features/workouts/utils";
+import {
+  triggerRestCompleteAlerts,
+  unlockRestAudio,
+} from "@/features/workouts/restAlerts";
 import { SET_TYPE_LABELS } from "@/features/exercises/labels";
 
 function SetRow({
@@ -556,8 +560,10 @@ export function WorkoutPage() {
 
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [elapsed, setElapsed] = React.useState(0);
+  const [restEndsAt, setRestEndsAt] = React.useState<number | null>(null);
   const [restRemaining, setRestRemaining] = React.useState<number | null>(null);
   const [restTotal, setRestTotal] = React.useState(settings.defaultRestSeconds);
+  const alertedForRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     if (!active) return;
@@ -571,16 +577,68 @@ export function WorkoutPage() {
   }, [active]);
 
   React.useEffect(() => {
-    if (restRemaining === null || restRemaining <= 0) return;
-    const id = window.setInterval(() => {
-      setRestRemaining((prev) => (prev === null ? null : Math.max(0, prev - 1)));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [restRemaining !== null && restRemaining > 0]);
+    if (restEndsAt === null) {
+      setRestRemaining(null);
+      return;
+    }
+
+    const sync = () => {
+      const secsLeft = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
+      setRestRemaining(secsLeft);
+      if (secsLeft === 0 && alertedForRef.current !== restEndsAt) {
+        alertedForRef.current = restEndsAt;
+        triggerRestCompleteAlerts({
+          sound: settings.restSoundEnabled ?? true,
+          vibration: settings.restVibrationEnabled ?? true,
+          notifications: settings.restNotificationsEnabled ?? false,
+        });
+      }
+    };
+
+    sync();
+    const id = window.setInterval(sync, 250);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [
+    restEndsAt,
+    settings.restSoundEnabled,
+    settings.restVibrationEnabled,
+    settings.restNotificationsEnabled,
+  ]);
 
   const startRest = (seconds: number) => {
+    unlockRestAudio();
+    const target = Date.now() + seconds * 1000;
+    alertedForRef.current = null;
     setRestTotal(seconds);
+    setRestEndsAt(target);
     setRestRemaining(seconds);
+  };
+
+  const adjustRest = (delta: number) => {
+    setRestEndsAt((prev) => {
+      const base = prev !== null ? Math.max(Date.now(), prev) : Date.now();
+      const next = base + delta * 1000;
+      if (next <= Date.now()) {
+        alertedForRef.current = next;
+        setRestRemaining(0);
+        return next;
+      }
+      alertedForRef.current = null;
+      return next;
+    });
+  };
+
+  const dismissRest = () => {
+    alertedForRef.current = null;
+    setRestEndsAt(null);
+    setRestRemaining(null);
   };
 
   if (active === undefined) {
@@ -659,7 +717,7 @@ export function WorkoutPage() {
       if (!ok) return;
     }
     await completeWorkout(active.workout.id);
-    setRestRemaining(null);
+    dismissRest();
     navigate("/history");
   };
 
@@ -672,7 +730,7 @@ export function WorkoutPage() {
       return;
     }
     await deleteWorkout(active.workout.id);
-    setRestRemaining(null);
+    dismissRest();
   };
 
   return (
@@ -781,13 +839,9 @@ export function WorkoutPage() {
       <RestTimerBar
         remainingSeconds={restRemaining}
         totalSeconds={restTotal}
-        onAdjust={(delta) =>
-          setRestRemaining((prev) =>
-            prev === null ? null : Math.max(0, prev + delta)
-          )
-        }
-        onRestart={() => setRestRemaining(restTotal)}
-        onDismiss={() => setRestRemaining(null)}
+        onAdjust={adjustRest}
+        onRestart={() => startRest(restTotal)}
+        onDismiss={dismissRest}
       />
     </div>
   );

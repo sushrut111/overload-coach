@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Download, ShieldCheck, Upload } from "lucide-react";
+import { AlertCircle, Bell, CheckCircle2, Download, ShieldCheck, Upload } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -20,6 +20,11 @@ import {
 import type { BackupPayload } from "@/lib/validation/schemas";
 import type { ThemeMode, WeightUnit } from "@/db/schema";
 import { CATALOGUE_META } from "@/data/exercise-catalogue";
+import {
+  requestNotificationPermission,
+  triggerRestCompleteAlerts,
+  unlockRestAudio,
+} from "@/features/workouts/restAlerts";
 
 export function SettingsPage() {
   const settings = useSettings();
@@ -31,6 +36,36 @@ export function SettingsPage() {
   const [pendingBackup, setPendingBackup] = React.useState<BackupPayload | null>(null);
   const [importMode, setImportMode] = React.useState<ImportMode>("merge");
   const [importing, setImporting] = React.useState(false);
+  const [notifStatus, setNotifStatus] = React.useState<string | null>(null);
+  const [storagePersisted, setStoragePersisted] = React.useState<boolean | null>(null);
+
+  React.useEffect(() => {
+    if (typeof navigator !== "undefined" && navigator.storage?.persisted) {
+      navigator.storage
+        .persisted()
+        .then((val) => setStoragePersisted(val))
+        .catch(() => setStoragePersisted(null));
+    }
+  }, []);
+
+  const handleToggleNotifications = async (checked: boolean) => {
+    setNotifStatus(null);
+    if (!checked) {
+      await updateUserSettings({ restNotificationsEnabled: false });
+      return;
+    }
+    const perm = await requestNotificationPermission();
+    if (perm === "granted") {
+      await updateUserSettings({ restNotificationsEnabled: true });
+      setNotifStatus("Notifications enabled.");
+    } else if (perm === "unsupported") {
+      await updateUserSettings({ restNotificationsEnabled: false });
+      setNotifStatus("Notifications are not supported in this browser.");
+    } else {
+      await updateUserSettings({ restNotificationsEnabled: false });
+      setNotifStatus("Notification permission was denied in browser settings.");
+    }
+  };
 
   const handleExport = async () => {
     setExportStatus(null);
@@ -187,6 +222,75 @@ export function SettingsPage() {
             />
             <span>Show RepDB exercise illustrations when online</span>
           </label>
+
+          <div className="space-y-2.5 border-t pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                <Bell className="h-4 w-4 text-primary" />
+                Rest timer alerts
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  unlockRestAudio();
+                  triggerRestCompleteAlerts({
+                    sound: settings.restSoundEnabled ?? true,
+                    vibration: settings.restVibrationEnabled ?? true,
+                    notifications: settings.restNotificationsEnabled ?? false,
+                  });
+                }}
+              >
+                Test alert
+              </Button>
+            </div>
+
+            <div className="space-y-2 text-sm">
+              <label className="flex cursor-pointer items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={settings.restSoundEnabled ?? true}
+                  onChange={(e) =>
+                    updateUserSettings({ restSoundEnabled: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded accent-primary"
+                />
+                <span>Play chime sound when rest finishes</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={settings.restVibrationEnabled ?? true}
+                  onChange={(e) =>
+                    updateUserSettings({ restVibrationEnabled: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded accent-primary"
+                />
+                <span>Vibrate when rest finishes (Android Chrome; ignored on iOS)</span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={settings.restNotificationsEnabled ?? false}
+                  onChange={(e) => handleToggleNotifications(e.target.checked)}
+                  className="h-4 w-4 rounded accent-primary"
+                />
+                <span>Show browser notification when rest finishes</span>
+              </label>
+            </div>
+
+            {notifStatus && (
+              <p className="text-xs text-muted-foreground">{notifStatus}</p>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              The countdown uses exact timestamps so switching apps won&rsquo;t cause
+              drift. Mobile battery savers may still delay alerts while the screen is
+              locked.
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -303,6 +407,15 @@ export function SettingsPage() {
             stored exclusively inside this browser&rsquo;s IndexedDB. Nothing is uploaded
             to any server or analytics service.
           </p>
+          {storagePersisted !== null && (
+            <p className="text-xs">
+              Persistent storage:{" "}
+              <span className="font-medium text-foreground">
+                {storagePersisted ? "Granted" : "Standard (best-effort)"}
+              </span>{" "}
+              — still export JSON backups periodically.
+            </p>
+          )}
           <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
             <div className="font-medium text-foreground">
               Exercise data by{" "}

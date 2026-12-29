@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./Layout";
 import { ThemeProvider } from "./ThemeProvider";
+import { PwaUpdatePrompt } from "@/components/PwaUpdatePrompt";
 import { DashboardPage } from "@/pages/Dashboard/DashboardPage";
 import { ExercisesPage } from "@/pages/Exercises/ExercisesPage";
 import { RoutinesPage } from "@/pages/Routines/RoutinesPage";
@@ -12,6 +13,7 @@ import { SettingsPage } from "@/pages/Settings/SettingsPage";
 export function App() {
   return (
     <ThemeProvider>
+      <PwaUpdatePrompt />
       <HashRouter>
         <Routes>
           <Route element={<Layout />}>

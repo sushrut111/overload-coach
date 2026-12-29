@@ -10,7 +10,7 @@ All workout history, routines, custom exercises, and settings are stored locally
 - **Milestone 2 (implemented):** Standalone deterministic double-progression engine (barbell, dumbbell, machine/cable, unilateral, bodyweight, static hold, and cardio strategies), RIR-aware recommendations with tap-friendly tooltips, manual overrides, Recharts analytics dashboard, PR and plateau tracking, and saved recommendation vs actual comparisons.
 - **Milestone 3 (planned):** Numerical ML model (PyTorch -> ONNX Runtime Web).
 - **Milestone 4 (planned):** Optional on-device conversational LLM (Transformers.js + WebGPU/WASM in a Web Worker).
-- **Milestone 5 (in progress):** GitHub Pages deployment and GitHub Actions workflow are configured; PWA offline caching, rest-timer vibration/chime, Playwright E2E tests, and real-device testing remain.
+- **Milestone 5 (in progress):** GitHub Pages deployment, GitHub Actions workflow, PWA offline caching (`vite-plugin-pwa`, manifest scoped to `/overload-coach/`, update prompt, `navigator.storage.persist()`), and timestamp-accurate rest timer with chime/vibration/notification alerts are implemented; Playwright E2E tests and real-device testing remain.
 
 ## Development
 
